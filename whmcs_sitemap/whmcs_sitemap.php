@@ -1,22 +1,22 @@
 <?php
 /**
  * WHMCS XML Sitemap Generator
- * Generates a Google-Friendly sitemap.xml for WHMCS
+ * Finds every public page on the website and keeps sitemap.xml up to date.
  */
 
 if (!defined("WHMCS")) {
     die("This file cannot be accessed directly");
 }
 
-use WHMCS\Database\Capsule;
+require_once __DIR__ . '/lib/build.php';
 
 function whmcs_sitemap_config() {
     return array(
         'name' => 'Sitemap Generator',
-        'description' => 'Generates a Google-friendly sitemap.xml using Friendly index.php URLs.',
-        'author' => 'System Admin',
+        'description' => 'Finds every public page on your website and updates sitemap.xml every day.',
+        'author' => '<a href="https://hostingbarn.africa" target="_blank" rel="noopener">HostingBarn</a>',
         'language' => 'english',
-        'version' => '1.7',
+        'version' => '2.2',
         'fields' => array(
             'sitemap_filename' => array(
                 'FriendlyName' => 'Sitemap Filename',
@@ -24,114 +24,75 @@ function whmcs_sitemap_config() {
                 'Size' => '25',
                 'Default' => 'sitemap.xml',
                 'Description' => 'The name of the file to be generated in your WHMCS root.',
-            )
+            ),
+            'extra_pages' => array(
+                'FriendlyName' => 'Extra pages',
+                'Type' => 'textarea',
+                'Rows' => '4',
+                'Cols' => '60',
+                'Description' => 'Optional. Pages that nothing links to, one per line, such as special-offer.php',
+            ),
+            'exclude_pages' => array(
+                'FriendlyName' => 'Leave out',
+                'Type' => 'textarea',
+                'Rows' => '4',
+                'Cols' => '60',
+                'Description' => 'Optional. Any address containing one of these is skipped, one per line.',
+            ),
         )
     );
 }
 
 function whmcs_sitemap_activate() {
-    return array('status' => 'success', 'description' => 'Activated successfully.');
+    return array('status' => 'success', 'description' => 'Sitemap Generator is active and will update every day.');
 }
 
 function whmcs_sitemap_deactivate() {
-    return array('status' => 'success', 'description' => 'Deactivated successfully.');
+    return array('status' => 'success', 'description' => 'Sitemap Generator is off. The last sitemap has been left in place.');
 }
 
 function whmcs_sitemap_output($vars) {
-    $modulelink = $vars['modulelink'];
-    $filename = empty($vars['sitemap_filename']) ? 'sitemap.xml' : $vars['sitemap_filename'];
-    
-    if (isset($_POST['generate_sitemap'])) {
-        $result = whmcs_sitemap_build_xml($filename);
-        if ($result['status'] === 'success') {
-            echo '<div class="alert alert-success"><strong>Success!</strong> Sitemap generated: <a href="' . $result['url'] . '" target="_blank">' . $result['url'] . '</a></div>';
-        } else {
-            echo '<div class="alert alert-danger"><strong>Error:</strong> ' . $result['message'] . '</div>';
-        }
+    $e = function ($text) {
+        return htmlspecialchars((string) $text, ENT_QUOTES, 'UTF-8');
+    };
+    $fresh = null;
+    if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['generate_sitemap'])) {
+        check_token('WHMCS.admin.default');
+        @set_time_limit(120);
+        $fresh = whmcs_sitemap_generate(80, false);
+    }
+    $report = $fresh ?: json_decode((string) \WHMCS\Config\Setting::getValue(WHMCS_SITEMAP_REPORT), true);
+    $url = rtrim(\WHMCS\Config\Setting::getValue('SystemURL'), '/') . '/' . whmcs_sitemap_file();
+
+    if (!defined('WHMCS_SITEMAP_DAILY')) {
+        echo '<div class="alert alert-warning"><strong>Daily updates are not on yet.</strong> Open System Settings &gt; Addon Modules, '
+            . 'click Configure next to Sitemap Generator, then Save Changes.</div>';
+    }
+    if ($report) {
+        echo '<div class="alert alert-' . ($report['ok'] ? 'success' : 'danger') . '">' . $e($report['message'])
+            . ' <small>Last run ' . date('j M Y, H:i', (int) $report['time']) . '</small></div>';
     }
 
-    echo '<h2>XML Sitemap Generator</h2>';
-    echo '<form method="post" action="' . $modulelink . '">';
-    echo '<input type="hidden" name="generate_sitemap" value="1">';
-    echo '<button type="submit" class="btn btn-primary">Generate Sitemap</button>';
-    echo '</form>';
-}
+    echo '<p>Your sitemap: <a href="' . $e($url) . '" target="_blank">' . $e($url) . '</a></p>';
+    echo '<p>It updates every day with the WHMCS cron. Press the button to update it straight away. This can take a minute.</p>';
+    echo '<form method="post" action="' . $e($vars['modulelink']) . '">' . generate_token('form')
+        . '<input type="hidden" name="generate_sitemap" value="1">'
+        . '<button type="submit" class="btn btn-primary">Update now</button></form>';
 
-function whmcs_sitemap_build_xml($filename) {
-    try {
-        $systemUrl = \WHMCS\Config\Setting::getValue('SystemURL');
-        if (empty($systemUrl)) {
-            throw new Exception("System URL is not configured in WHMCS General Settings.");
+    if ($report && $report['broken']) {
+        echo '<h3 style="margin-top:25px">Links on your website that don\'t work</h3>'
+            . '<table class="datatable" width="100%" cellspacing="1" cellpadding="3"><tr><th>Link</th><th>Error</th><th>Found on</th></tr>';
+        foreach ($report['broken'] as $link) {
+            echo '<tr><td>' . $e($link['url']) . '</td><td>' . ($link['code'] ? (int) $link['code'] : 'No reply') . '</td><td>'
+                . $e($link['from']) . '</td></tr>';
         }
-        $systemUrl = rtrim(trim($systemUrl), '/') . '/';
-
-        $xml = new DOMDocument('1.0', 'UTF-8');
-        $xml->formatOutput = true;
-        
-        $urlset = $xml->createElement('urlset');
-        $urlset->setAttribute('xmlns', 'http://www.sitemaps.org/schemas/sitemap/0.9');
-        $xml->appendChild($urlset);
-
-        $date = date('Y-m-d');
-
-        $staticPages = array(
-            array('path' => '', 'priority' => '1.0'),
-            array('path' => 'knowledgebase.php', 'priority' => '0.8'),
-            array('path' => 'announcements.php', 'priority' => '0.8'),
-            array('path' => 'contact.php', 'priority' => '0.6'),
-            array('path' => 'store', 'priority' => '0.8')
-        );
-
-        foreach ($staticPages as $page) {
-            $url = $xml->createElement('url');
-            $loc = $xml->createElement('loc');
-            $locUrl = $systemUrl . $page['path'];
-            $loc->appendChild($xml->createTextNode($locUrl));
-            $url->appendChild($loc);
-            $url->appendChild($xml->createElement('lastmod', $date));
-            $url->appendChild($xml->createElement('changefreq', 'weekly'));
-            $url->appendChild($xml->createElement('priority', $page['priority']));
-            $urlset->appendChild($url);
+        echo '</table>';
+    }
+    if ($fresh && $fresh['pages']) {
+        echo '<h3 style="margin-top:25px">Pages found</h3><ul>';
+        foreach ($fresh['pages'] as $page) {
+            echo '<li><a href="' . $e($page) . '" target="_blank">' . $e($page) . '</a></li>';
         }
-
-        $kbArticles = Capsule::table('tblknowledgebase')
-            ->join('tblknowledgebaselinks', 'tblknowledgebase.id', '=', 'tblknowledgebaselinks.articleid')
-            ->join('tblknowledgebasecats', 'tblknowledgebaselinks.categoryid', '=', 'tblknowledgebasecats.id')
-            ->where('tblknowledgebasecats.hidden', '!=', 'on')
-            ->select('tblknowledgebase.id', 'tblknowledgebase.title', 'tblknowledgebase.private')
-            ->distinct()
-            ->get();
-
-        foreach ($kbArticles as $article) {
-            // Skip private (client-only) articles
-            if ($article->private == 'on') {
-                continue;
-            }
-
-            $slug = preg_replace('/[^a-zA-Z0-9]+/', '-', trim($article->title));
-            $slug = trim($slug, '-');
-            
-            // Format for WHMCS "Friendly index.php" mode (No ?rp= or & characters)
-            $articleUrl = $systemUrl . "index.php/knowledgebase/" . $article->id . "/" . $slug . ".html";
-
-            $url = $xml->createElement('url');
-            $loc = $xml->createElement('loc');
-            $loc->appendChild($xml->createTextNode($articleUrl));
-            $url->appendChild($loc);
-            $url->appendChild($xml->createElement('changefreq', 'monthly'));
-            $url->appendChild($xml->createElement('priority', '0.7'));
-            $urlset->appendChild($url);
-        }
-
-        $filePath = ROOTDIR . DIRECTORY_SEPARATOR . $filename;
-        
-        if (file_put_contents($filePath, $xml->saveXML()) !== false) {
-            return array('status' => 'success', 'url' => $systemUrl . $filename);
-        } else {
-            return array('status' => 'error', 'message' => 'Failed to write file to: ' . $filePath);
-        }
-
-    } catch (\Exception $e) {
-        return array('status' => 'error', 'message' => $e->getMessage());
+        echo '</ul>';
     }
 }

@@ -1,43 +1,69 @@
 # WHMCS XML Sitemap Generator
 
-A lightweight, robust WHMCS Addon Module that generates a clean, Google-compliant `sitemap.xml` file. 
+A WHMCS addon module that finds every public page on your website and keeps `sitemap.xml` up to date by itself.
 
-This module was specifically developed to solve "Invalid URL" errors in Google Search Console caused by WHMCS's default `?rp=` routing parameters. It strictly utilizes **Friendly URLs** to generate clean, SEO-optimized links for your public knowledgebase and core pages.
+It starts at your home page and follows the links a logged-out visitor can see: menus, footer, store pages, knowledgebase articles, announcements and your own custom pages. New pages are added as soon as something links to them.
 
 ## Features
 
-* **Google Search Console Ready:** Avoids `&`, `?`, and `?rp=` parameters that cause XML validation errors.
-* **Friendly URL Native:** Formats links using the clean `index.php/knowledgebase/...` structure.
-* **Smart Knowledgebase Crawling:** Automatically includes public KB articles while strictly ignoring private (client-only) articles and hidden categories.
-* **Core Pages Included:** Automatically maps essential WHMCS pages (Homepage, Store, Announcements, Contact, KB Index) with appropriate SEO priorities.
-* **High Compatibility:** Written using standard PHP arrays and loops to prevent `ParseError` exceptions on older server environments (PHP 7.2+).
-* **Customizable Filename:** Define your output file (default: `sitemap.xml`) directly from the WHMCS Addon settings.
+* **Finds your pages for you.** There is no list to maintain.
+* **Updates every day** with the WHMCS cron, plus an **Update now** button.
+* **Checks each page before listing it.** Errors, redirects, pages marked `noindex` and pages that need a login are left out.
+* **Skips what doesn't belong in search results:** cart steps, ticket forms, tag clouds, RSS feeds, and announcement archives and page numbers.
+* **Reports broken links** on your website, and where it found them.
+* **Protects your current sitemap.** It is kept if the site can't be read, the check runs out of time, or a daily run finds less than half the pages it had before.
+* **Extra pages** and **Leave out** settings for anything you want to add or skip.
 
 ## Requirements
 
-* WHMCS v7.x or v8.x+
-* PHP 7.2 or higher
-* **Friendly URLs must be enabled** in WHMCS General Settings.
+* WHMCS 8 or newer
+* PHP 7.2 or newer, with the cURL and DOM extensions
+* **Friendly URLs** set to **Full Friendly URLs** or **Friendly index.php** in System Settings > General Settings > General
+* Your server must be able to open your own website
 
 ## Installation
 
-1. Download or clone this repository.
-2. Upload the `whmcs_sitemap` folder into your WHMCS directory under `/modules/addons/`.
-   * *The final path should look like: `your_whmcs_root/modules/addons/whmcs_sitemap/whmcs_sitemap.php`*
-3. Log in to your WHMCS Admin Area.
-4. Navigate to **System Settings** -> **Addon Modules** (or **Setup** -> **Addon Modules** in older WHMCS versions).
-5. Locate **Sitemap Generator** and click **Activate**.
-6. Click **Configure** on the module:
-   * Select the Admin Roles that should have access to generate the sitemap.
-   * (Optional) Change the default output filename from `sitemap.xml` if needed.
-   * Click **Save Changes**.
+1. Download `whmcs_sitemap.zip` and extract it, or clone this repository.
+2. Upload the `whmcs_sitemap` folder to `/modules/addons/` in your WHMCS directory. The main file should end up at `modules/addons/whmcs_sitemap/whmcs_sitemap.php`.
+3. In the WHMCS admin area, open **System Settings > Addon Modules** and activate **Sitemap Generator**.
+4. Click **Configure**, choose which admin roles can use it, and click **Save Changes**.
+5. Open **Addons > Sitemap Generator** and press **Update now**. It can take a minute.
+6. Submit `https://yourdomain.com/sitemap.xml` in Google Search Console.
 
-## Crucial Setup Step: Enable Friendly URLs
+## Upgrading from version 1.7
 
-For this sitemap generator to create valid links that Google will accept, you must ensure your WHMCS installation is configured to use Friendly URLs.
+1. Replace the old `whmcs_sitemap` folder with the new one.
+2. Open **System Settings > Addon Modules**, click **Configure** next to Sitemap Generator, then **Save Changes**. WHMCS only turns on the daily update after this step.
+3. Press **Update now** under **Addons > Sitemap Generator**.
 
-1. In the WHMCS Admin, go to **System Settings** -> **General Settings**.
-2. On the **General** tab, scroll down to **Friendly URLs**.
-3. Ensure this is set to **Full Friendly URLs** or **Friendly index.php URLs**. 
-[Image of WHMCS Friendly URLs settings panel]
-4. Click **Save Changes**.
+## Settings
+
+| Setting | What it does |
+|---|---|
+| Sitemap Filename | The file written to your WHMCS root. Default: `sitemap.xml` |
+| Extra pages | Pages that nothing links to, one per line, such as `special-offer.php` |
+| Leave out | Skips any address containing this text, one per line |
+
+## Troubleshooting
+
+* **"The home page could not be read."** Your server is being blocked from opening your own site. If you use Cloudflare or another firewall, allow your server's IP address.
+* **"Daily updates are not on yet."** Open **Addon Modules**, click **Configure** next to Sitemap Generator, then **Save Changes**.
+* **"The check ran out of time."** The button stops after 80 seconds and the daily run after 5 minutes. On a large site, let the daily run do it.
+* **A page is missing.** Check that something links to it and that it opens without logging in. Otherwise add it under **Extra pages**.
+
+Only pages inside your WHMCS address are listed. If WHMCS is in a subfolder such as `/billing/`, pages outside that folder are not included. A sitemap can hold up to 600 pages.
+
+## Changes
+
+**2.2**
+* Works with Full Friendly URLs as well as Friendly index.php addresses.
+
+**2.1**
+* Leaves out single product links, which open a cart step, and mistyped links ending in `.php`.
+
+**2.0**
+* Finds pages by following the links on your website instead of using a fixed list.
+* Daily updates, broken link report, and the Extra pages and Leave out settings.
+
+**1.7**
+* Core pages and knowledgebase articles.
